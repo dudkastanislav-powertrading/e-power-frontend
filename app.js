@@ -5522,6 +5522,17 @@ function renderAllDefinitions() {
 // Data contract: data/forecast.json (snapshot_export_forecast.py). See SITE_MAP.md.
 // ====================================================================
 const fcState = { init: false, payload: null, mode: 'dam', gran: 60 };
+// Track labels (2026-12-12): `data` = main model, `fund` = overlay model. Which model
+// feeds which field is decided by the exporter and announced in payload.labels;
+// the defaults below reproduce the pre-2026-12-12 wiring (data=hybrid-v1.0, fund=unified-v1).
+const FC_LBL_DEFAULT = { main: 'Baseline', main_long: 'Baseline (hybrid-v1.0)', main_short: 'Base',
+  alt: 'Unified', alt_long: 'Unified (ENTSO-E+Volue+JAO)', alt_short: 'Uni' };
+function fcLbl(k) { const L = (fcState.payload && fcState.payload.labels) || {}; return L[k] || FC_LBL_DEFAULT[k]; }
+function fcApplyLabels() {
+  const a = document.getElementById('fc-fund-lbl'), b = document.getElementById('fc-fund-lbl-long');
+  if (a) a.textContent = fcLbl('alt');
+  if (b) b.textContent = `${fcLbl('alt_long')} — overlay (main: ${fcLbl('main_long')})`;
+}
 const FC_BLUE = '#3d6fb4', FC_RED = '#c0392b', FC_GREY = '#9aa0a6';
 
 async function initForecastView() {
@@ -5609,7 +5620,7 @@ function fcActual(zone, date) {
   const z = fcState.payload.data[zone];
   return (z && z[date] && z[date].actual) ? z[date].actual : new Array(24).fill(null);
 }
-function fcFundSeries(zone, date, run) {  // unified-v1 co-champion track (ENTSO-E+Volue+JAO)
+function fcFundSeries(zone, date, run) {  // overlay track (payload.fund; model per payload.labels)
   const F = fcState.payload.fund; if (!F) return null;
   const z = F[zone];
   return (z && z[date] && z[date][run]) ? z[date][run] : null;
@@ -5624,6 +5635,7 @@ function fcExpand(a) { if (fcState.gran === 60 || !a) return a; const o = []; a.
 
 function renderForecast() {
   const P = fcState.payload; if (!P) return;
+  fcApplyLabels();
   const za = document.getElementById('fc-zone-a').value,
         zb = document.getElementById('fc-zone-b').value,
         date = document.getElementById('fc-date').value;
@@ -5680,7 +5692,7 @@ function renderForecast() {
   const others = runs.filter(r => r !== primary).map(getSeries).filter(Boolean);
   const fundOn = !!(document.getElementById('fc-fund') && document.getElementById('fc-fund').checked);
   let fundS = null;
-  if (fundOn && fcState.mode === 'dam') {        // unified-v1 co-champion P50 — purple line
+  if (fundOn && fcState.mode === 'dam') {        // overlay-model P50 — purple line
     fundS = fcFundSeries(za, date, primary);
   }
   fcDrawChart(sPrim, others, actual, title, null, fundS, null);
@@ -5698,9 +5710,9 @@ function renderForecast() {
   if (fundS) {
     const dl = sPrim.p50.map((v, i) => (v != null && fundS.p50[i] != null) ? Math.abs(v - fundS.p50[i]) : null).filter(x => x != null);
     const md = dl.length ? dl.reduce((a, b) => a + b, 0) / dl.length : 0;
-    runNote += ` · Unified (ENTSO-E+Volue+JAO, co-champion): Δ P50 ≈ ${md.toFixed(1)} €/MWh`;
+    runNote += ` · ${fcLbl('alt_long')}: Δ P50 ≈ ${md.toFixed(1)} €/MWh`;
     const lg = document.getElementById('fc-legend');
-    if (lg) lg.innerHTML += ' &nbsp; <span style="color:#8b5cf6">━ Unified</span>';
+    if (lg) lg.innerHTML += ` &nbsp; <span style="color:#8b5cf6">━ ${fcLbl('alt')}</span>`;
   }
   const valid = sPrim.p50.filter(v => v != null);
   if (sumEl) sumEl.textContent = valid.length
@@ -5812,7 +5824,7 @@ function fcBindHover() {
     const f = c.p50[i], av = c.a[i], fmt = v => v == null ? '—' : v.toFixed(1) + ' €';
     if (tip) {
       tip.innerHTML = `<b>${slot} CET</b><br>Прогноз ${fmt(f)}<br>Мін–Макс ${fmt(c.p10[i])} … ${fmt(c.p90[i])}`
-        + (fv != null ? `<br><span style="color:#8b5cf6">Unified ${fmt(fv)}</span>` + (f != null ? ` <span style="color:#8a97a8">(Δ ${(fv - f >= 0 ? '+' : '') + (fv - f).toFixed(1)})</span>` : '') : '')
+        + (fv != null ? `<br><span style="color:#8b5cf6">${fcLbl('alt')} ${fmt(fv)}</span>` + (f != null ? ` <span style="color:#8a97a8">(Δ ${(fv - f >= 0 ? '+' : '') + (fv - f).toFixed(1)})</span>` : '') : '')
         + (av != null ? `<br>Факт ${fmt(av)}` + (f != null ? ` <span style="color:#8a97a8">(err ${(av - f).toFixed(1)})</span>` : '') : '');
       tip.classList.add('visible'); tip.setAttribute('aria-hidden', 'false');
       const vw = window.innerWidth, vh = window.innerHeight, tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -5840,9 +5852,10 @@ function fcDrawTable(s, act, guide, jao, fund, v11) {
   // semantics (adaptive empirical band), errors for BOTH models, nothing else.
   const uni = fund;
   const rows = [];
-  const exp = [['slot_CET', 'base_min', 'base_fc', 'base_max']
-    .concat(uni ? ['uni_min', 'uni_fc', 'uni_max'] : [])
-    .concat(['actual', 'err_base', 'err_uni'])];
+  const mk_ = fcLbl('main_short').toLowerCase(), ak_ = fcLbl('alt_short').toLowerCase();
+  const exp = [['slot_CET', mk_ + '_min', mk_ + '_fc', mk_ + '_max']
+    .concat(uni ? [ak_ + '_min', ak_ + '_fc', ak_ + '_max'] : [])
+    .concat(['actual', 'err_' + mk_, 'err_' + ak_])];
   const errCell = e => e === '' ? '' : `<span style="color:${Math.abs(+e) > 25 ? '#a8281a' : '#5b6271'}">${e}</span>`;
   for (let h = 1; h <= 24; h++) {
     const i = h - 1;
@@ -5883,20 +5896,20 @@ function fcDrawTable(s, act, guide, jao, fund, v11) {
                            avg(uni.p90) == null ? '' : avg(uni.p90).toFixed(2)] : [])
             .concat([aAct == null ? '' : aAct.toFixed(2), aErr, aUErr]));
   const uTh = uni
-    ? `<th style="color:#8b5cf6" title="Unified (ENTSO-E+Volue+JAO)">Uni Мін</th><th style="color:#8b5cf6">Uni Прогноз</th><th style="color:#8b5cf6">Uni Макс</th>`
+    ? `<th style="color:#8b5cf6" title="${fcLbl('alt_long')}">${fcLbl('alt_short')} Мін</th><th style="color:#8b5cf6">${fcLbl('alt_short')} Прогноз</th><th style="color:#8b5cf6">${fcLbl('alt_short')} Макс</th>`
     : '';
   document.getElementById('fc-table').innerHTML =
     `<thead><tr><th>${q15 ? 'Slot' : 'Hour'} CET</th>`
     + `<th title="Адаптивний мін: P50 + trailing-21д q10 залишків (zone×hour-bucket)">Мін</th><th>Прогноз</th><th title="Адаптивний макс: P50 + trailing-21д q90 залишків">Макс</th>${uTh}`
-    + `<th>Факт</th><th title="факт − baseline прогноз">Δ Base</th><th title="факт − Unified прогноз" style="color:#8b5cf6">Δ Uni</th></tr></thead><tbody>${rows.join('')}</tbody>${foot}`;
+    + `<th>Факт</th><th title="факт − ${fcLbl('main')} прогноз">Δ ${fcLbl('main_short')}</th><th title="факт − ${fcLbl('alt')} прогноз" style="color:#8b5cf6">Δ ${fcLbl('alt_short')}</th></tr></thead><tbody>${rows.join('')}</tbody>${foot}`;
   fcState.exportRows = exp;
   fcState.exportName = (fcState.mode === 'dam'
     ? document.getElementById('fc-zone-a').value
     : document.getElementById('fc-zone-a').value + '-' + document.getElementById('fc-zone-b').value)
     + '_' + document.getElementById('fc-date').value + (q15 ? '_15min' : '_hourly');
   const lg = document.getElementById('fc-legend');
-  if (lg) lg.innerHTML = `<span style="color:${FC_BLUE}">■ Baseline (прогноз + мін–макс)</span>`
-    + (uni ? ` &nbsp; <span style="color:#8b5cf6">━ Unified</span>` : '')
+  if (lg) lg.innerHTML = `<span style="color:${FC_BLUE}">■ ${fcLbl('main')} (прогноз + мін–макс)</span>`
+    + (uni ? ` &nbsp; <span style="color:#8b5cf6">━ ${fcLbl('alt')}</span>` : '')
     + ` &nbsp; <span style="color:${FC_RED}">■ Факт</span>`;
 }
 
@@ -5941,7 +5954,7 @@ function fcRenderHealth(zone) {
     tbl.innerHTML = '<tbody><tr><td style="padding:14px">Метрики ще накопичуються (щодня з relabel).</td></tr></tbody>';
     if (gb) gb.innerHTML = ''; return;
   }
-  const F = fcState.payload.metrics_fund || {};  // unified-v1 co-champion metrics
+  const F = fcState.payload.metrics_fund || {};  // overlay-model metrics (see payload.labels)
   const order = fcState.payload.zones || Object.keys(M);
   const rows = order.map(z => {
     const s = M[z]; if (!s || !s.length) return '';
@@ -5952,11 +5965,11 @@ function fcRenderHealth(zone) {
     let arrow = '—', col = '';
     if (m7 != null && mp != null) { const d = m7 - mp; if (d < -1) { arrow = '↓ краще'; col = 'color:#1e7a3a'; } else if (d > 1) { arrow = '↑ гірше'; col = 'color:#a8281a'; } else arrow = '≈'; }
     const dtxt = (m7 != null && mp != null) ? ((m7 - mp >= 0 ? '+' : '') + (m7 - mp).toFixed(1)) : '';
-    let ucol = '', udtxt = '—';   // Unified vs baseline (negative = unified better)
+    let ucol = '', udtxt = '—';   // overlay vs main (negative = overlay better)
     if (fm7 != null && m7 != null) { const ud = fm7 - m7; ucol = ud < -0.3 ? 'color:#1e7a3a' : ud > 0.3 ? 'color:#a8281a' : ''; udtxt = (ud >= 0 ? '+' : '') + ud.toFixed(1); }
     return `<tr><td>${z}</td><td>${m7 != null ? m7.toFixed(1) : '—'}</td><td>${mp != null ? mp.toFixed(1) : '—'}</td><td style="${col}">${dtxt}</td><td style="color:#8b5cf6">${fm7 != null ? fm7.toFixed(1) : '—'}</td><td style="${ucol}">${udtxt}</td><td>${fc7 != null ? (fc7 * 100).toFixed(0) + '%' : (c7 != null ? (c7 * 100).toFixed(0) + '%' : '—')}</td><td style="${col}">${arrow}</td></tr>`;
   }).join('');
-  tbl.innerHTML = `<thead><tr><th>Zone</th><th>MAE 7д</th><th>поп.7д</th><th>Δ</th><th title="Unified MAE 7д" style="color:#8b5cf6">Unified</th><th title="Unified − baseline (− = Unified краще)">Uni−b</th><th title="Unified coverage">Cover</th><th>Тренд</th></tr></thead><tbody>${rows}</tbody>`;
+  tbl.innerHTML = `<thead><tr><th>Zone</th><th>MAE 7д</th><th>поп.7д</th><th>Δ</th><th title="${fcLbl('alt_long')} MAE 7д" style="color:#8b5cf6">${fcLbl('alt')}</th><th title="${fcLbl('alt')} − ${fcLbl('main')} (− = ${fcLbl('alt')} краще)">${fcLbl('alt_short')}−${fcLbl('main_short')}</th><th title="${fcLbl('alt')} coverage">Cover</th><th>Тренд</th></tr></thead><tbody>${rows}</tbody>`;
   fcDrawHealthChart(M[zone] || [], zone, [], F[zone] || [], []);
   if (gh) gh.textContent = 'Тренд якості (MAE)';
   if (gsub) gsub.textContent = 'Нижче = точніше. 7д проти попередніх 7д.';
@@ -5966,9 +5979,9 @@ function fcRenderHealth(zone) {
     if (l != null && p != null) { const d = l - p; v = d < -1 ? `покращується (MAE ${p.toFixed(0)}→${l.toFixed(0)})` : d > 1 ? `погіршується (MAE ${p.toFixed(0)}→${l.toFixed(0)})` : `стабільно (~${l.toFixed(0)})`; }
     gb.innerHTML = `<div class="fc-guide-band"><span class="h">${zone}</span><span class="why">${v}</span></div>`
       + `<div style="margin-top:8px">${fcChallengerBadges()}</div>`
-      + `<p style="font-size:11px;color:#5b6271;margin:8px 0 0">Два фіналісти (відбір 2026-08-04): Baseline (hybrid-v1.0) + Unified (ENTSO-E+Volue+JAO). Unified точніший загалом; Baseline — страховка у хвостах (негативні/спайки). Тижневий авто-огляд: <code>model_weekly_review.py</code>.</p>`;
+      + `<p style="font-size:11px;color:#5b6271;margin:8px 0 0">Основна модель: ${fcLbl('main_long')}; накладка: ${fcLbl('alt_long')}. Відбір 2026-12-12 (10:45, 02–11.12): Unified MAE 86.5 vs Baseline 104.5. Тижневий авто-огляд: <code>model_weekly_review.py</code>.</p>`;
   }
-  if (leg) leg.innerHTML = `<span style="color:${FC_BLUE}">■ MAE щодня</span> &nbsp; <span style="color:#1f2430">■ 7-дн baseline</span> &nbsp; <span style="color:#8b5cf6">▭ Unified 7-дн</span>`;
+  if (leg) leg.innerHTML = `<span style="color:${FC_BLUE}">■ MAE щодня</span> &nbsp; <span style="color:#1f2430">■ 7-дн ${fcLbl('main')}</span> &nbsp; <span style="color:#8b5cf6">▭ ${fcLbl('alt')} 7-дн</span>`;
   if (sum) { const a = fcMean(order.flatMap(z => (M[z] || []).slice(-7).map(x => x.mae))); sum.textContent = a != null ? `Середній MAE по ядру (останні 7д): ${a.toFixed(1)} €/MWh — нижче = краще` : '—'; }
 }
 
@@ -6001,7 +6014,7 @@ function fcDrawHealthChart(series, zone, jaoSeries, fundSeries, v11Series) {
   const jaoPath = hasJao ? `<path d="${line(jroll)}" fill="none" stroke="${JAOC}" stroke-width="2.4" stroke-dasharray="5 4"/>` : '';
   const fundPath = hasFund ? `<path d="${line(froll)}" fill="none" stroke="${UNIC}" stroke-width="2.4" stroke-dasharray="2 3"/>` : '';
   const v11Path = hasV11 ? `<path d="${line(vroll)}" fill="none" stroke="${VTEAL}" stroke-width="2.4" stroke-dasharray="7 3"/>` : '';
-  const leg = `<text x="${W - padR}" y="16" fill="${MUT}" font-size="10" text-anchor="end">— champion${hasJao ? ' · JAO' : ''}${hasFund ? ' · Unified' : ''}${hasV11 ? ' · v1.1' : ''} · €/MWh MAE (7-дн)</text>`;
+  const leg = `<text x="${W - padR}" y="16" fill="${MUT}" font-size="10" text-anchor="end">— champion${hasJao ? ' · JAO' : ''}${hasFund ? ' · ' + fcLbl('alt') : ''}${hasV11 ? ' · v1.1' : ''} · €/MWh MAE (7-дн)</text>`;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('width', '100%');
   svg.innerHTML = `<text x="${padL}" y="16" fill="${INK}" font-size="13" font-weight="600">Якість моделі — MAE по днях (нижче = краще) · ${zone}</text>`
     + gy.join('') + xt.join('')
@@ -6240,9 +6253,9 @@ function fcChallengerBadges() {
     });
     if (!tot) return `<p style="font-size:12px;margin:2px 0"><span style="color:${color}">●</span> ${name}: накопичує OOS-історію…</p>`;
     const dAvg = dsum / tot, pct = Math.round(100 * wins / tot);
-    return `<p style="font-size:12px;margin:2px 0"><span style="color:${color}">●</span> ${name} vs Baseline (14д, n=${tot} zone-days): краще у ${pct}%, ΔMAE ${dAvg >= 0 ? '+' : ''}${dAvg.toFixed(1)} €</p>`;
+    return `<p style="font-size:12px;margin:2px 0"><span style="color:${color}">●</span> ${name} vs ${fcLbl('main')} (14д, n=${tot} zone-days): краще у ${pct}%, ΔMAE ${dAvg >= 0 ? '+' : ''}${dAvg.toFixed(1)} €</p>`;
   };
-  return mk('Unified', P.metrics_fund, '#8b5cf6');
+  return mk(fcLbl('alt'), P.metrics_fund, '#8b5cf6');
 }
 
 // F1 — Morning brief (levels, top spreads, risk hours, model yesterday)
