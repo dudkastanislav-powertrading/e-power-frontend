@@ -19,6 +19,7 @@
 | generation | `#generation-view` | `initGenView` (3297) | `renderGen` | gen_actual_{year}, gen_climatology |
 | product-dynamics | `#dynamics-view` | `initDynamicsView` (3960) | `renderDynamics` | dam_hourly, gen |
 | futures | — | — | заглушка | — |
+| **jarvis** | `#jarvis-view` | `openJarvis` (`jarvis.js`, lazy import) | `renderJarvis` | гілка `jarvis-data` → `jarvis.json`, запасний `data/jarvis.json` (генерує `build_site.py` проєкту Jarvis) |
 | **forecast** | `#forecast-view` | `initForecastView` | `renderForecast` | **forecast.json** |
 
 ## Завантаження даних

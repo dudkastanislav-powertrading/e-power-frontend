@@ -1791,6 +1791,12 @@ async function showView(view) {
   if (pdPanel) pdPanel.classList.toggle('hidden', !isPD);
   const fcPanel = document.getElementById('forecast-view');
   if (fcPanel) fcPanel.classList.toggle('hidden', !isFc);
+  const jvPanel = document.getElementById('jarvis-view');
+  if (jvPanel) jvPanel.classList.toggle('hidden', view !== 'jarvis');
+  if (jvPanel && view === 'jarvis') {
+    const { openJarvis } = await import('./jarvis.js?v=1');
+    await openJarvis(jvPanel);
+  }
 
   if (isFc) {
     try { await initForecastView(); renderForecast(); }
