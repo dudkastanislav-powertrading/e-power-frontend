@@ -1794,7 +1794,7 @@ async function showView(view) {
   const jvPanel = document.getElementById('jarvis-view');
   if (jvPanel) jvPanel.classList.toggle('hidden', view !== 'jarvis');
   if (jvPanel && view === 'jarvis') {
-    const { openJarvis } = await import('./jarvis.js?v=1');
+    const { openJarvis } = await import('./jarvis.js?v=2');
     await openJarvis(jvPanel);
   }
 
